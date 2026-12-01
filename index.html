@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Esquiva los Meteoritos - Juego Web</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            background-color: #0d1117;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        header {
+            text-align: center;
+            margin-bottom: 15px;
+        }
+        h1 {
+            color: #58a6ff;
+            font-size: 2rem;
+            margin-bottom: 5px;
+        }
+        p {
+            color: #8b949e;
+            font-size: 0.95rem;
+        }
+        #contenedor-juego {
+            position: relative;
+            border: 3px solid #30363d;
+            border-radius: 10px;
+            box-shadow: 0 0 25px rgba(88, 166, 255, 0.2);
+            background-color: #010409;
+        }
+        canvas {
+            display: block;
+            border-radius: 7px;
+        }
+        #interfaz {
+            position: absolute;
+            top: 15px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.2rem;
+            font-weight: bold;
+            pointer-events: none;
+        }
+        #pantalla-inicio, #pantalla-fin {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(1, 4, 9, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 7px;
+            text-align: center;
+            padding: 20px;
+        }
+        .oculto {
+            display: none !important;
+        }
+        button {
+            margin-top: 20px;
+            padding: 12px 30px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            color: #ffffff;
+            background-color: #238636;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        button:hover {
+            background-color: #2ea043;
+        }
+        button:active {
+            transform: scale(0.96);
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>🚀 Esquiva los Meteoritos</h1>
+        <p>Usa las flechas ⬅️ ➡️ o las teclas A / D para mover tu nave</p>
+    </header>
+
+    <div id="contenedor-juego">
+        <canvas id="lienzo" width="480" height="600"></canvas>
+        
+        <div id="interfaz">
+            <span>Puntos: <span id="puntuacion">0</span></span>
+            <span>Récord: <span id="record">0</span></span>
+        </div>
+
+        <div id="pantalla-inicio">
+            <h2>¿Listo para despegar?</h2>
+            <p style="margin-top: 10px;">Sobrevive todo el tiempo que puedas sin chocar.</p>
+            <button id="btn-jugar">Jugar Ahora</button>
+        </div>
+
+        <div id="pantalla-fin" class="oculto">
+            <h2 style="color: #f85149; font-size: 2rem;">¡Impacto!</h2>
+            <p style="margin-top: 10px; font-size: 1.2rem;">Puntuación final: <strong id="puntos-finales">0</strong></p>
+            <button id="btn-reiniciar">Volver a Intentar</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('lienzo');
+        const ctx = canvas.getContext('2d');
+        
+        const elPuntuacion = document.getElementById('puntuacion');
+        const elRecord = document.getElementById('record');
+        const elPuntosFinales = document.getElementById('puntos-finales');
+        const pantallaInicio = document.getElementById('pantalla-inicio');
+        const pantallaFin = document.getElementById('pantalla-fin');
+        const btnJugar = document.getElementById('btn-jugar');
+        const btnReiniciar = document.getElementById('btn-reiniciar');
+
+        let juegoActivo = false;
+        let puntuacion = 0;
+        let record = localStorage.getItem('recordMeteoritos') || 0;
+        elRecord.textContent = record;
+
+        let animacionId;
+        let meteoritos = [];
+        let velocidadBase = 3;
+        let probabilidadMeteorito = 0.03;
+
+        // Configuración del jugador
+        const jugador = {
+            x: canvas.width / 2 - 20,
+            y: canvas.height - 60,
+            ancho: 40,
+            alto: 40,
+            velocidad: 6,
+            color: '#58a6ff'
+        };
+
+        // Control de teclado
+        const teclas = {
+            ArrowLeft: false,
+            ArrowRight: false,
+            a: false,
+            d: false
+        };
+
+        window.addEventListener('keydown', (e) => {
+            if (teclas.hasOwnProperty(e.key)) teclas[e.key] = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (teclas.hasOwnProperty(e.key)) teclas[e.key] = false;
+        });
+
+        function iniciarJuego() {
+            juegoActivo = true;
+            puntuacion = 0;
+            velocidadBase = 3;
+            probabilidadMeteorito = 0.03;
+            meteoritos = [];
+            jugador.x = canvas.width / 2 - jugador.ancho / 2;
+            
+            elPuntuacion.textContent = puntuacion;
+            pantallaInicio.classList.add('oculto');
+            pantallaFin.classList.add('oculto');
+            
+            bucleJuego();
+        }
+
+        function crearMeteorito() {
+            const radio = Math.random() * 18 + 12;
+            const x = Math.random() * (canvas.width - radio * 2) + radio;
+            meteoritos.push({
+                x: x,
+                y: -radio,
+                radio: radio,
+                velocidad: velocidadBase + Math.random() * 2,
+                color: '#f85149'
+            });
+        }
+
+        function actualizar() {
+            // Movimiento del jugador
+            if ((teclas.ArrowLeft || teclas.a) && jugador.x > 0) {
+                jugador.x -= jugador.velocidad;
+            }
+            if ((teclas.ArrowRight || teclas.d) && jugador.x + jugador.ancho < canvas.width) {
+                jugador.x += jugador.velocidad;
+            }
+
+            // Generar meteoritos y aumentar dificultad progresivamente
+            if (Math.random() < probabilidadMeteorito) {
+                crearMeteorito();
+            }
+
+            for (let i = meteoritos.length - 1; i >= 0; i--) {
+                const m = meteoritos[i];
+                m.y += m.velocidad;
+
+                // Detección de colisión (círculo contra rectángulo simplificado)
+                const distX = Math.abs(m.x - jugador.x - jugador.ancho / 2);
+                const distY = Math.abs(m.y - jugador.y - jugador.alto / 2);
+
+                if (distX <= (jugador.ancho / 2 + m.radio - 4) && distY <= (jugador.alto / 2 + m.radio - 4)) {
+                    terminarJuego();
+                    return;
+                }
+
+                // Eliminar meteoritos fuera de pantalla y sumar puntos
+                if (m.y - m.radio > canvas.height) {
+                    meteoritos.splice(i, 1);
+                    puntuacion += 10;
+                    elPuntuacion.textContent = puntuacion;
+
+                    // Subir dificultad cada 100 puntos
+                    if (puntuacion % 100 === 0) {
+                        velocidadBase += 0.4;
+                        probabilidadMeteorito = Math.min(0.12, probabilidadMeteorito + 0.005);
+                    }
+                }
+            }
+        }
+
+        function dibujar() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Dibujar nave del jugador (triángulo)
+            ctx.fillStyle = jugador.color;
+            ctx.beginPath();
+            ctx.moveTo(jugador.x + jugador.ancho / 2, jugador.y);
+            ctx.lineTo(jugador.x + jugador.ancho, jugador.y + jugador.alto);
+            ctx.lineTo(jugador.x, jugador.y + jugador.alto);
+            ctx.closePath();
+            ctx.fill();
+
+            // Dibujar meteoritos
+            for (const m of meteoritos) {
+                ctx.fillStyle = m.color;
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.radio, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function bucleJuego() {
+            if (!juegoActivo) return;
+            actualizar();
+            dibujar();
+            animacionId = requestAnimationFrame(bucleJuego);
+        }
+
+        function terminarJuego() {
+            juegoActivo = false;
+            cancelAnimationFrame(animacionId);
+            
+            if (puntuacion > record) {
+                record = puntuacion;
+                localStorage.setItem('recordMeteoritos', record);
+                elRecord.textContent = record;
+            }
+            
+            elPuntosFinales.textContent = puntuacion;
+            pantallaFin.classList.remove('oculto');
+        }
+
+        btnJugar.addEventListener('click', iniciarJuego);
+        btnReiniciar.addEventListener('click', iniciarJuego);
+    </script>
+</body>
+</html>
